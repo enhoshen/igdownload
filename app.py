@@ -1,7 +1,6 @@
 import argparse
 import sys
 
-print(sys.path)
 
 from script import create_parser
 from argparseui.core import App

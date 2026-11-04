@@ -78,7 +78,9 @@ def download_resource_item(
             )
             error_file.flush()
     except Exception as e:
-        error_message = f"Error downloading item {item.pk} from {username} (code={code}): {e}"
+        error_message = (
+            f"Error downloading item https://www.instagram.com/p/{code}/: {e}"
+        )
         logger.error(error_message)
         error_file.write(
             f"Download Error: {error_message} for URL {item.url if hasattr(item, 'url') else 'N/A'}\n"
@@ -152,9 +154,9 @@ def parse_url(
 ) -> bool:
     """Parses a URL and downloads the corresponding Instagram media."""
     url = url.strip()
-    code_match = re.search(r"/p/(.*)/", url)
+    code_match = re.search(r"/(p|reel)/(.*)(/|$)", url)
     if code_match is not None:
-        code = code_match[1]
+        code = code_match[2].rstrip("/")
         try:
             target_folder = folder
             if sub_folder:
@@ -433,7 +435,7 @@ if __name__ == "__main__":
                 with open(args.input, "r") as inpt:
                     for url in inpt:
                         parse_url(
-                            url=url.strip(),  # strip whitespace from URL
+                            url=url.strip(),
                             client=client,
                             folder=args.output,
                             error_file=error,
@@ -449,7 +451,6 @@ if __name__ == "__main__":
                 )
                 sys.exit(1)
 
-            # If --download_links is specified, write to that file.
             if args.download_links:
                 download_collection_links(
                     client=client,
@@ -460,16 +461,14 @@ if __name__ == "__main__":
                     unsave=args.unsave,
                 )
 
-            # If --link_markdown is specified, generate markdown with thumbnails.
-            # This can be used in conjunction with --download_links or independently.
             if args.link_markdown:
                 download_collection_links(
                     client=client,
                     collection_pk=collection_pk,
                     folder=args.output,
-                    output_file=args.link_markdown,  # Use link_markdown for the output file name if specified
+                    output_file=args.link_markdown,
                     error_file=error,
-                    markdown=True,  # Pass link_markdown for markdown generation
+                    markdown=True,
                     unsave=args.unsave,
                 )
 
