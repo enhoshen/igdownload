@@ -7,6 +7,8 @@ import sys  # Added for sys.exit
 from typing import Union
 from enum import Enum
 from pathlib import Path
+import subprocess
+import gallery_dl
 
 import instaloader
 import instagrapi
@@ -35,12 +37,39 @@ class AlbumNotDownload(Exception):
     pass
 
 
-# "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/146.0.0.0 Safari/537.36"
-USER_AGENT = "Instagram 410.0.0.0.96 Android (33/13; 480dpi; 1080x2400; xiaomi; M2007J20CG; surya; qcom; en_US; 641123490)"
+USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36"
+# USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/146.0.0.0 Safari/537.36"
+# USER_AGENT = "Instagram 410.0.0.0.96 Android (33/13; 480dpi; 1080x2400; xiaomi; M2007J20CG; surya; qcom; en_US; 641123490)"
 
 # import debugpy
 #
 # debugpy.breakpoint()
+
+
+class GalleryDl:
+    def url(
+        self,
+        url: str,
+        folder: str,
+        cookies: str = "www.instagram.com_cookies.txt",
+    ) -> None:
+        args = [
+            "python3",
+            "-m",
+            "gallery_dl",
+            "--user-agent",
+            USER_AGENT,
+            "--cookies",
+            cookies,
+            url,
+            "-f",
+            f"{{username}}-{{filename}}.{{extension}}",
+            "-D",
+            folder,
+        ]
+        result = subprocess.run(
+            args, capture_output=True, text=True, check=False
+        )
 
 
 # Helper function to download a single media item (photo or video)
@@ -55,6 +84,7 @@ def download_resource_item(
     """Downloads a single media item (photo or video) and its thumbnail."""
     # Determine the base filename. 'item' can be 'media' object or an item from 'media.resources'.
     filename_base = f"{username}-{code}-{item.pk}"
+    gallery_dl = GalleryDl()
     try:
         if item.media_type == MediaType.PHOTO.value:
             client.photo_download_by_url(
@@ -67,8 +97,16 @@ def download_resource_item(
                 filename=filename_base + "-thumb",
                 folder=folder,
             )
-            client.video_download_by_url(
-                url=item.video_url, filename=filename_base, folder=folder
+            # client.video_download_by_url(
+            #     url=item.video_url, filename=filename_base, folder=folder
+            # )
+            # TODO: item video_url only gives 720p
+            #
+            gallery_dl.video(
+                # url=str(item.video_url),
+                url=str(item.video_url),
+                folder=folder,
+                username=username,
             )
         else:
             error_message = f'Media type "{item.media_type}" unknown for item {item.pk} (code={code})'
@@ -151,18 +189,30 @@ def parse_url(
     folder: str,
     error_file,
     sub_folder: bool = False,
+    use_instagrapi: bool = False,
 ) -> bool:
     """Parses a URL and downloads the corresponding Instagram media."""
+    ori_url = url
     url = url.strip()
-    code_match = re.search(r"/(p|reel)/(.*)(/|$)", url)
-    if code_match is not None:
+    code_match = re.search(r"/(p|reel|reels)/(.*)(/|$)", url)
+    gallery_dl = GalleryDl()
+    if code_match is None:
+        logger.error(f"not a post with url: {url}")
+        return True
+    target_folder = folder
+    if sub_folder:
+        target_folder = str(Path(folder).joinpath(code))
+        os.makedirs(name=target_folder, exist_ok=True)
+
+    if not use_instagrapi:
+        gallery_dl.url(
+            url=ori_url,
+            folder=target_folder,
+        )
+        return False
+    if use_instagrapi:
         code = code_match[2].rstrip("/")
         try:
-            target_folder = folder
-            if sub_folder:
-                target_folder = str(Path(folder).joinpath(code))
-                os.makedirs(name=target_folder, exist_ok=True)
-
             pk = client.media_pk_from_code(code=code)
             media = client.media_info(media_pk=pk)
 
@@ -232,7 +282,6 @@ def parse_url(
             error_file.flush()
             return True
         return False
-    logger.error(f"not a post with url: {url}")
     return True
 
 
