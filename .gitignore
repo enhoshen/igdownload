@@ -1,2 +1,1 @@
-*.txt
-download*/
+__pycache__/

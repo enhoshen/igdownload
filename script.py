@@ -4,7 +4,8 @@ from os.path import basename
 import re
 import logging
 import sys  # Added for sys.exit
-from typing import Union
+from http.cookiejar import MozillaCookieJar
+from typing import Optional, Union
 from enum import Enum
 from pathlib import Path
 import subprocess
@@ -47,20 +48,24 @@ USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTM
 
 
 class GalleryDl:
+    def __init__(self, cookies: str) -> None:
+        self.cookies = cookies
+
     def url(
         self,
         url: str,
         folder: str,
-        cookies: str = "www.instagram.com_cookies.txt",
-    ) -> None:
+    ) -> subprocess.CompletedProcess:
         args = [
             "python3",
             "-m",
             "gallery_dl",
             "--user-agent",
             USER_AGENT,
+            "--sleep",
+            "1-3",
             "--cookies",
-            cookies,
+            self.cookies,
             url,
             "-f",
             f"{{username}}-{{filename}}.{{extension}}",
@@ -70,6 +75,7 @@ class GalleryDl:
         result = subprocess.run(
             args, capture_output=True, text=True, check=False
         )
+        return result
 
 
 # Helper function to download a single media item (photo or video)
@@ -185,40 +191,46 @@ def parse_story(url: str, client: instagrapi.Client, folder: str):
 
 def parse_url(
     url: str,
-    client: instagrapi.Client,
+    instagrapi_client: instagrapi.Client,
+    gdl: Optional[GalleryDl],
     folder: str,
     error_file,
     sub_folder: bool = False,
-    use_instagrapi: bool = False,
 ) -> bool:
     """Parses a URL and downloads the corresponding Instagram media."""
     ori_url = url
     url = url.strip()
-    code_match = re.search(r"/(p|reel|reels)/(.*)(/|$)", url)
-    gallery_dl = GalleryDl()
-    if code_match is None:
-        logger.error(f"not a post with url: {url}")
-        return True
     target_folder = folder
+    code_match = re.search(r"/(p|reel|reels)/(.*)(/|$)", url)
+    code = ""
+    if code_match:
+        code = code_match[2].rstrip("/")
     if sub_folder:
         target_folder = str(Path(folder).joinpath(code))
         os.makedirs(name=target_folder, exist_ok=True)
 
-    if not use_instagrapi:
-        gallery_dl.url(
+    if gdl is not None:
+        result = gdl.url(
             url=ori_url,
             folder=target_folder,
         )
+        if result.stderr:
+            logger.error(result.stderr)
+            error_file.write(result.stderr)
+            error_file.flush()
         return False
-    if use_instagrapi:
-        code = code_match[2].rstrip("/")
+
+    if True:
+        if code_match is None:
+            logger.error(f"not a post with url: {url}")
+            return True
         try:
-            pk = client.media_pk_from_code(code=code)
-            media = client.media_info(media_pk=pk)
+            pk = instagrapi_client.media_pk_from_code(code=code)
+            media = instagrapi_client.media_info(media_pk=pk)
 
             if media.media_type == MediaType.VIDEO.value:
                 download_resource_item(
-                    client=client,
+                    client=instagrapi_client,
                     username=media.user.username,
                     item=media,
                     code=code,
@@ -228,7 +240,7 @@ def parse_url(
                 return
             elif media.media_type == MediaType.PHOTO.value:
                 download_resource_item(
-                    client=client,
+                    client=instagrapi_client,
                     username=media.user.username,
                     item=media,
                     code=code,
@@ -239,7 +251,7 @@ def parse_url(
             elif media.resources:  # Album (check if resources exist)
                 for resource in media.resources:
                     download_resource_item(
-                        client=client,
+                        client=instagrapi_client,
                         username=media.user.username,
                         item=resource,
                         code=code,
@@ -294,11 +306,6 @@ def create_parser():
         help="The Instagram URL to download from.",
     )
     parser.add_argument(
-        "-s",
-        "--story",
-        help="Story link",
-    )
-    parser.add_argument(
         "-i",
         "--input",
         help="input file with each line being a instagram url",
@@ -315,7 +322,11 @@ def create_parser():
         help="Account login, followed by session id",
     )
     parser.add_argument(
-        "-c",
+        "--cookies",
+        help="Account cookies in a txt file",
+        default="www.instagram.com_cookies.txt",
+    )
+    parser.add_argument(
         "--collection",
         default=None,
         help="The collection to download links",
@@ -424,6 +435,8 @@ if __name__ == "__main__":
     parser = create_parser()
     args = parser.parse_args()
     logger.setLevel(args.log_level)
+    sessionid: Optional[str] = None
+    gdl: Optional[GalleryDl] = None
 
     # Configure instaloader patterns
     L.dirname_pattern = f"{args.output}"
@@ -431,9 +444,20 @@ if __name__ == "__main__":
 
     client = instagrapi.Client()
     client.set_user_agent(USER_AGENT)
+    if args.cookies:
+        gdl = GalleryDl(cookies=args.cookies)
+        cj = MozillaCookieJar(args.cookies)
+        cj.load(ignore_discard=True, ignore_expires=True)
+        for c in cj:
+            if c.name == "sessionid":
+                sessionid = c.value
+                break
+
     if args.login:
+        if sessionid is None:
+            sessionid = args.login
         try:
-            client.login_by_sessionid(args.login)
+            client.login_by_sessionid(sessionid)
         except Exception as e:  # Catch specific exception for better handling
             logger.warning(
                 f"Login by sessionid failed: {e}. Trying interactive/manual login."
@@ -471,13 +495,11 @@ if __name__ == "__main__":
         if args.url:
             parse_url(
                 url=args.url,
-                client=client,
+                instagrapi_client=client,
+                gdl=gdl,
                 folder=args.output,
                 error_file=error,
             )
-
-        if args.story:
-            parse_story(url=args.story, client=client, folder=args.output)
 
         if args.input:
             try:
@@ -485,7 +507,8 @@ if __name__ == "__main__":
                     for url in inpt:
                         parse_url(
                             url=url.strip(),
-                            client=client,
+                            instagrapi_client=client,
+                            gdl=gdl,
                             folder=args.output,
                             error_file=error,
                         )
@@ -526,8 +549,8 @@ if __name__ == "__main__":
 
         # interactive block
         url = lambda url: parse_url(
-            url=url.strip(), client=client, folder=args.output, error_file=error
-        )
-        story = lambda url: parse_story(
-            url=url.strip(), client=client, folder=args.output
+            url=url.strip(),
+            instagrapi_client=client,
+            folder=args.output,
+            error_file=error,
         )
