@@ -55,6 +55,7 @@ class GalleryDl:
         self,
         url: str,
         folder: str,
+        code: str,
     ) -> subprocess.CompletedProcess:
         args = [
             "python3",
@@ -68,7 +69,7 @@ class GalleryDl:
             self.cookies,
             url,
             "-f",
-            f"{{username}}-{{filename}}.{{extension}}",
+            f"{{username}}-{code}-{{filename}}.{{extension}}",
             "-D",
             folder,
         ]
@@ -213,6 +214,7 @@ def parse_url(
         result = gdl.url(
             url=ori_url,
             folder=target_folder,
+            code=code,
         )
         if result.stderr:
             logger.error(result.stderr)
@@ -505,6 +507,8 @@ if __name__ == "__main__":
             try:
                 with open(args.input, "r") as inpt:
                     for url in inpt:
+                        if not url:
+                            continue
                         parse_url(
                             url=url.strip(),
                             instagrapi_client=client,
