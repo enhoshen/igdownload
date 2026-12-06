@@ -55,8 +55,11 @@ class GalleryDl:
         self,
         url: str,
         folder: str,
-        code: str,
+        code: Optional[str] = None,
+        prefix: Optional[str] = None,
     ) -> subprocess.CompletedProcess:
+        prefix_str: str = "" if prefix is None else f"{prefix}-"
+        code_str: str = "-" if code is None else f"-{code}-"
         args = [
             "python3",
             "-m",
@@ -69,7 +72,7 @@ class GalleryDl:
             self.cookies,
             url,
             "-f",
-            f"{{username}}-{code}-{{filename}}.{{extension}}",
+            f"{prefix_str}{{username}}{code_str}{{filename}}.{{extension}}",
             "-D",
             folder,
         ]
@@ -195,6 +198,7 @@ def parse_url(
     instagrapi_client: instagrapi.Client,
     gdl: Optional[GalleryDl],
     folder: str,
+    prefix: str,
     error_file,
     sub_folder: bool = False,
 ) -> bool:
@@ -203,7 +207,7 @@ def parse_url(
     url = url.strip()
     target_folder = folder
     code_match = re.search(r"/(p|reel|reels)/(.*)(/|$)", url)
-    code = ""
+    code: Optional[str] = None
     if code_match:
         code = code_match[2].rstrip("/")
     if sub_folder:
@@ -215,6 +219,7 @@ def parse_url(
             url=ori_url,
             folder=target_folder,
             code=code,
+            prefix=prefix,
         )
         if result.stderr:
             logger.error(result.stderr)
@@ -311,6 +316,11 @@ def create_parser():
         "-i",
         "--input",
         help="input file with each line being a instagram url",
+    )
+    parser.add_argument(
+        "--prefix",
+        help="Prefix to add to the output filename",
+        default=None,
     )
     parser.add_argument(
         "-o",
@@ -500,6 +510,7 @@ if __name__ == "__main__":
                 instagrapi_client=client,
                 gdl=gdl,
                 folder=args.output,
+                prefix=args.prefix,
                 error_file=error,
             )
 
@@ -514,6 +525,7 @@ if __name__ == "__main__":
                             instagrapi_client=client,
                             gdl=gdl,
                             folder=args.output,
+                            prefix=args.prefix,
                             error_file=error,
                         )
             except FileNotFoundError:
