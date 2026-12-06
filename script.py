@@ -306,11 +306,11 @@ def parse_url(
 
 def create_parser():
     parser = argparse.ArgumentParser(
-        description="Download Instagram images/videos."
+        description="Download images/videos via gallery-dl."
     )
     parser.add_argument(
         "--url",
-        help="The Instagram URL to download from.",
+        help="The URL to download from.",
     )
     parser.add_argument(
         "-i",
